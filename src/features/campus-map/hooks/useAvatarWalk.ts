@@ -52,11 +52,11 @@ function persistAvatarPosition(position: { x: number; y: number }) {
 }
 
 /**
- * Maps movement delta to a Habbo direction number.
+ * Maps movement delta to a screen heading (0 = up, clockwise).
  * In isometric view the path moves on grid axes, but on screen those axes
  * become diagonals, so we convert grid motion into screen motion first.
  */
-function toHabboDirection(
+function toScreenHeading(
   dx: number,
   dy: number,
   viewMode: 'isometric' | '2d',
@@ -81,7 +81,7 @@ type AvatarWalkResult = {
   positionRef: MutableRefObject<{ x: number; y: number }>;
   /** Whether the avatar is currently walking */
   isMoving: boolean;
-  /** Habbo direction number (0-7) for sprite direction */
+  /** Screen heading (0-7, clockwise from up) */
   habboDirection: number;
   /** Current animation frame (0-3 for walking) */
   walkFrame: number;
@@ -118,6 +118,12 @@ export function useAvatarWalk(
   const segmentIndexRef = useRef(0);
   const progressRef = useRef(0);
   const lastTimestampRef = useRef(0);
+  // La vista puede cambiar a media caminata; el rumbo debe usar la actual.
+  const viewModeRef = useRef(viewMode);
+
+  useEffect(() => {
+    viewModeRef.current = viewMode;
+  }, [viewMode]);
 
   useEffect(() => {
     positionRef.current = position;
@@ -152,6 +158,15 @@ export function useAvatarWalk(
 
       stopAnimation();
 
+      // Si ya esta junto al inicio, sale desde donde esta en vez de saltar al
+      // centro de la casilla (pasaba al cambiar de destino caminando).
+      const current = positionRef.current;
+      const startCenter = { x: path[0].x + 0.5, y: path[0].y + 0.5 };
+      const startPoint =
+        Math.hypot(current.x - startCenter.x, current.y - startCenter.y) < 1
+          ? { ...current }
+          : startCenter;
+
       pathRef.current = path;
       segmentIndexRef.current = 0;
       progressRef.current = 0;
@@ -160,7 +175,7 @@ export function useAvatarWalk(
         dx: path[1].x - path[0].x,
         dy: path[1].y - path[0].y,
       };
-      const initialDirection = toHabboDirection(firstSegment.dx, firstSegment.dy, viewMode);
+      const initialDirection = toScreenHeading(firstSegment.dx, firstSegment.dy, viewModeRef.current);
       directionRef.current = initialDirection;
       setHabboDirection(initialDirection);
 
@@ -168,9 +183,8 @@ export function useAvatarWalk(
         if (!lastTimestampRef.current) {
           lastTimestampRef.current = timestamp;
           setIsMoving(true);
-          const nextPosition = { x: path[0].x + 0.5, y: path[0].y + 0.5 };
-          positionRef.current = nextPosition;
-          setPosition(nextPosition);
+          positionRef.current = startPoint;
+          setPosition(startPoint);
           frameRef.current = requestAnimationFrame(tick);
           return;
         }
@@ -191,15 +205,17 @@ export function useAvatarWalk(
 
         const dx = to.x - from.x;
         const dy = to.y - from.y;
-        const nextDirection = toHabboDirection(dx, dy, viewMode);
+        const nextDirection = toScreenHeading(dx, dy, viewModeRef.current);
         if (nextDirection !== directionRef.current) {
           directionRef.current = nextDirection;
           setHabboDirection(nextDirection);
         }
 
+        const origin =
+          si === 0 ? startPoint : { x: from.x + 0.5, y: from.y + 0.5 };
         const nextPosition = {
-          x: from.x + 0.5 + (to.x - from.x) * t,
-          y: from.y + 0.5 + (to.y - from.y) * t,
+          x: origin.x + (to.x + 0.5 - origin.x) * t,
+          y: origin.y + (to.y + 0.5 - origin.y) * t,
         };
         positionRef.current = nextPosition;
 
@@ -220,7 +236,7 @@ export function useAvatarWalk(
 
       frameRef.current = requestAnimationFrame(tick);
     },
-    [idleDirection, stopAnimation, viewMode],
+    [idleDirection, stopAnimation],
   );
 
   const walk = useCallback(
