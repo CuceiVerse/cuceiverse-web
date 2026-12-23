@@ -38,6 +38,12 @@ export function extractFigureFromAvatarValue(value: string | null): string | nul
   return null;
 }
 
+/**
+ * Las imagenes se guardan un año en el navegador. Subir este numero obliga a
+ * pedirlas otra vez; el 2 descarta las que se guardaron sin ropa.
+ */
+export const AVATAR_RENDER_VERSION = '2';
+
 export function resolveAvatarImage(
   avatarValue: string | null,
   options?: AvatarRenderOptions,
@@ -57,6 +63,7 @@ export function resolveAvatarImage(
       action: options?.action ?? 'std',
       gesture: options?.gesture ?? 'std',
       img_format: options?.format ?? 'png',
+      v: AVATAR_RENDER_VERSION,
     });
 
     if (typeof options?.frame === 'number' && Number.isFinite(options.frame)) {

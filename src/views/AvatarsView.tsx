@@ -4,7 +4,10 @@ import {
   buildFigureString,
   type FigurePart,
 } from "../lib/figureString";
-import { extractFigureFromAvatarValue } from "../lib/avatarImage";
+import {
+  AVATAR_RENDER_VERSION,
+  extractFigureFromAvatarValue,
+} from "../lib/avatarImage";
 import { useAuth } from "../context/useAuth";
 import { getMyProfile, updateMyAvatar } from "../features/auth/api/auth";
 import { usePerfViewLoadEnd } from "../lib/usePerfViewLoadEnd";
@@ -94,6 +97,7 @@ function buildRenderUrl(
     action: opts?.action ?? "std",
     gesture: "std",
     img_format: opts?.format ?? "png",
+    v: AVATAR_RENDER_VERSION,
   });
   return `${API_BASE}/render?${sp.toString()}`;
 }
@@ -179,8 +183,10 @@ export const AvatarsView: React.FC = () => {
     [setTypes, activeType],
   );
   const activeSets = useMemo(
-    () => (setsByType[activeType] ?? []).filter((s) => s.selectable),
-    [setsByType, activeType],
+    () => (setsByType[`${activeType}:${gender}`] ?? []).filter(
+        (s) => s.selectable,
+      ),
+    [setsByType, activeType, gender],
   );
   const activePalette = useMemo(() => {
     if (activeSetType?.paletteId != null)
@@ -248,7 +254,7 @@ export const AvatarsView: React.FC = () => {
       const data = await fetchJSON<{ sets: SetInfo[] }>(
         `${API_BASE}/sets?type=${encodeURIComponent(type)}&gender=${gnd}`,
       );
-      setSetsByType((prev) => ({ ...prev, [type]: data.sets }));
+      setSetsByType((prev) => ({ ...prev, [key]: data.sets }));
       return data.sets;
     },
     [setsByType],

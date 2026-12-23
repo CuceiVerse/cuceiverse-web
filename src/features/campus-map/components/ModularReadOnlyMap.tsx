@@ -912,7 +912,7 @@ export function ModularReadOnlyMap() {
     [userAvatarUrl],
   );
 
-  const avatarIdleDirection = viewMode === "isometric" ? 3 : 2;
+  const avatarIdleDirection = 3;
   const habboAvatarUrl = useMemo(() => {
     const resolved = resolveAvatarImage(userAvatarUrl, {
       size: "n",
@@ -924,37 +924,7 @@ export function ModularReadOnlyMap() {
       frame: 0,
     });
     return resolved ?? undefined;
-  }, [avatarIdleDirection, userAvatarUrl]);
-
-  useEffect(() => {
-    const figure = avatarFigure;
-    if (!figure) return;
-    const stableDirections = [1, 2, 3];
-    stableDirections.forEach((dir) => {
-      const idleParams = new URLSearchParams({
-        figure,
-        size: "s",
-        direction: String(dir),
-        head_direction: String(dir),
-        action: "std",
-        gesture: "std",
-        frame_num: "0",
-        img_format: "png",
-      });
-      new Image().src = `/habbo-api/render?${idleParams.toString()}`;
-
-      const walkParams = new URLSearchParams({
-        figure,
-        size: "n",
-        direction: String(dir),
-        head_direction: String(dir),
-        action: "wlk",
-        gesture: "std",
-        img_format: "gif",
-      });
-      new Image().src = `/habbo-api/render?${walkParams.toString()}`;
-    });
-  }, [avatarFigure]);
+  }, [userAvatarUrl]);
 
   const asphaltCellsSet = useMemo(() => {
     const set = new Set<string>();

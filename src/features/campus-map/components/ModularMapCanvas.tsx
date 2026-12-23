@@ -22,7 +22,13 @@ import {
   screenToIsoGrid,
   type EditorCamera,
 } from '../editor/isometricGridMath';
-import { resolveAvatarImage } from '../../../lib/avatarImage';
+import {
+  getAvatarPose,
+  getAvatarSpriteUrl,
+  preloadAvatarSprites,
+  WALK_FRAME_MS,
+  WALK_FRAMES,
+} from '../lib/avatarSprites';
 import '../campus-map.css';
 import type {
   BlockFootprint,
@@ -80,7 +86,7 @@ type Props = {
   avatarPositionRef?: MutableRefObject<{ x: number; y: number }>;
   /** Extracted Habbo figure string for safe motion rendering. */
   avatarFigure?: string;
-  /** Current raw Habbo direction from movement logic. */
+  /** Rumbo en pantalla (0 = arriba, en sentido del reloj). */
   avatarDirection?: number;
   /** Whether the avatar is actively walking. */
   avatarIsMoving?: boolean;
@@ -248,55 +254,6 @@ function gridPositionToWorld(
   }
 
   return isoGridToScreen(position, grid);
-}
-
-function getAvatarIdleDirection(viewMode: Props['viewMode']): number {
-  return viewMode === '2d' ? 2 : 3;
-}
-
-function getAvatarPose(
-  viewMode: Props['viewMode'],
-  rawDirection: number | undefined,
-  isMoving: boolean,
-  frame: number,
-): { direction: number; mirror: boolean; action: 'std' | 'wlk'; frame: number } {
-  const fallbackDirection = getAvatarIdleDirection(viewMode);
-
-  if (!isMoving) {
-    return {
-      direction: fallbackDirection,
-      mirror: false,
-      action: 'std',
-      frame: 0,
-    };
-  }
-
-  if (viewMode === '2d') {
-    switch (rawDirection) {
-      case 6:
-        return { direction: 2, mirror: true, action: 'wlk', frame };
-      case 0:
-        return { direction: 1, mirror: false, action: 'wlk', frame };
-      case 4:
-        return { direction: 3, mirror: false, action: 'wlk', frame };
-      case 2:
-      default:
-        return { direction: 2, mirror: false, action: 'wlk', frame };
-    }
-  }
-
-  switch (rawDirection) {
-    case 1:
-      return { direction: 1, mirror: false, action: 'wlk', frame };
-    case 3:
-      return { direction: 3, mirror: false, action: 'wlk', frame };
-    case 5:
-      return { direction: 3, mirror: true, action: 'wlk', frame };
-    case 7:
-      return { direction: 1, mirror: true, action: 'wlk', frame };
-    default:
-      return { direction: fallbackDirection, mirror: false, action: 'wlk', frame };
-  }
 }
 
 function drawGridTile(
@@ -604,7 +561,7 @@ export function ModularMapCanvas({
   const avatarBubbleVisualRef = useRef<HTMLElement | null>(null);
   const avatarOverlayFrameRef = useRef(0);
   const avatarMotionFrameRef = useRef(0);
-  const avatarMotionTimerRef = useRef<number | null>(null);
+  const avatarSpritesRef = useRef<ReturnType<typeof preloadAvatarSprites> | null>(null);
   const worldContainerRef = useRef<Container | null>(null);
   const overlayContainerRef = useRef<Container | null>(null);
   const didMeasureViewportRef = useRef(false);
@@ -1635,7 +1592,6 @@ export function ModularMapCanvas({
   const selectedBuildingId = editorState.selection?.kind === 'building' ? editorState.selection.id : null;
   const selectedPropId = editorState.selection?.kind === 'prop' ? editorState.selection.id : null;
   const renderCamera = cameraRef.current ?? camera;
-  const avatarIdleDirection = getAvatarIdleDirection(viewMode);
   const canvasCursorClass = isPanning
     ? 'modular-canvas-shell--grabbing'
     : (isSpacePressed || editorState.activeTool === 'pan')
@@ -1650,29 +1606,19 @@ export function ModularMapCanvas({
     }
 
     const pose = getAvatarPose(viewMode, avatarDirection, avatarIsMoving, avatarMotionFrameRef.current);
-    const nextMainSrc = avatarFigure
-      ? resolveAvatarImage(avatarFigure, {
-          size: 'n',
-          direction: pose.direction,
-          headDirection: pose.direction,
-          action: pose.action,
-          gesture: 'std',
-          format: pose.action === 'wlk' ? 'gif' : 'png',
-        })
-      : avatarImageUrl ?? null;
-    const nextBubbleSrc = avatarFigure
-      ? resolveAvatarImage(avatarFigure, {
-          size: 's',
-          direction: avatarIdleDirection,
-          headDirection: avatarIdleDirection,
-          action: 'std',
-          gesture: 'std',
-          format: 'png',
-        })
-      : avatarImageUrl ?? null;
+    const idlePose = getAvatarPose(viewMode, undefined, false, 0);
+    const poseSrc = avatarFigure ? getAvatarSpriteUrl(avatarFigure, pose) : null;
+    const nextBubbleSrc =
+      (avatarFigure ? getAvatarSpriteUrl(avatarFigure, idlePose) : null) ?? avatarImageUrl ?? null;
+
+    // Mientras un sprite no termine de cargar se conserva el anterior: nunca se
+    // muestra una imagen vacia ni se espeja un sprite de otra direccion.
+    if (poseSrc && avatarSpritesRef.current && !avatarSpritesRef.current.isReady(poseSrc)) {
+      return;
+    }
+    const nextMainSrc = poseSrc ?? avatarImageUrl ?? null;
 
     const mainTransform = `translate3d(-50%, -100%, 0) scaleX(${pose.mirror ? -1 : 1})`;
-    const bubbleTransform = `scaleX(${pose.mirror ? -1 : 1})`;
 
     if (mainVisual instanceof HTMLImageElement) {
       if (nextMainSrc && mainVisual.getAttribute('src') !== nextMainSrc) {
@@ -1687,41 +1633,44 @@ export function ModularMapCanvas({
       if (nextBubbleSrc && bubbleVisual.getAttribute('src') !== nextBubbleSrc) {
         bubbleVisual.src = nextBubbleSrc;
       }
-      bubbleVisual.style.transform = bubbleTransform;
-    } else if (bubbleVisual) {
-      bubbleVisual.style.transform = 'scaleX(1)';
     }
-  }, [avatarDirection, avatarFigure, avatarIdleDirection, avatarImageUrl, avatarIsMoving, viewMode]);
+  }, [avatarDirection, avatarFigure, avatarImageUrl, avatarIsMoving, viewMode]);
+
+  const syncAvatarVisualsRef = useRef(syncAvatarVisuals);
+  useEffect(() => {
+    syncAvatarVisualsRef.current = syncAvatarVisuals;
+    syncAvatarVisuals();
+  }, [syncAvatarVisuals]);
 
   useEffect(() => {
-    avatarMotionFrameRef.current = 0;
-    syncAvatarVisuals();
+    if (!avatarFigure) return undefined;
+    const sprites = preloadAvatarSprites(avatarFigure, viewMode, () =>
+      syncAvatarVisualsRef.current(),
+    );
+    avatarSpritesRef.current = sprites;
+    return () => {
+      sprites.dispose();
+      avatarSpritesRef.current = null;
+    };
+  }, [avatarFigure, viewMode]);
 
-    if (avatarMotionTimerRef.current !== null) {
-      window.clearInterval(avatarMotionTimerRef.current);
-      avatarMotionTimerRef.current = null;
-    }
+  // No depende de la direccion: si lo hiciera, la caminata volveria al primer
+  // cuadro en cada vuelta y en rutas en zigzag el avatar pareceria deslizarse.
+  useEffect(() => {
+    if (!avatarIsMoving || !avatarFigure) return undefined;
 
-    if (!avatarIsMoving || !avatarFigure) {
-      return () => undefined;
-    }
-
-    const frames = [0, 1, 2, 1];
-    let frameIndex = 0;
-
-    avatarMotionTimerRef.current = window.setInterval(() => {
-      frameIndex = (frameIndex + 1) % frames.length;
-      avatarMotionFrameRef.current = frames[frameIndex];
-      syncAvatarVisuals();
-    }, 140);
+    let index = 0;
+    const timer = window.setInterval(() => {
+      index = (index + 1) % WALK_FRAMES.length;
+      avatarMotionFrameRef.current = WALK_FRAMES[index];
+      syncAvatarVisualsRef.current();
+    }, WALK_FRAME_MS);
 
     return () => {
-      if (avatarMotionTimerRef.current !== null) {
-        window.clearInterval(avatarMotionTimerRef.current);
-        avatarMotionTimerRef.current = null;
-      }
+      window.clearInterval(timer);
+      avatarMotionFrameRef.current = 0;
     };
-  }, [avatarFigure, avatarIsMoving, avatarDirection, syncAvatarVisuals]);
+  }, [avatarFigure, avatarIsMoving]);
 
   const syncAvatarOverlay = useCallback(() => {
     const overlay = avatarOverlayRef.current;
