@@ -2,10 +2,9 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { Search, Book, Clock, UserSquare, MapPin, ChevronLeft, ChevronRight, Hash, Building2, Calendar, X, Laptop, Users, MonitorSmartphone, RefreshCw } from 'lucide-react';
-import mockData from '../data/mockSubjects.json';
+import { formatCiclo, reloadOfferFromSiiau } from '../features/offer/api/offer';
 import { useAuth } from '../context/useAuth';
 import { useAcademicOffer } from '../context/useAcademicOffer';
-import type { AcademicOfferRecord } from '../context/AcademicOfferContextStore';
 import { usePerfViewLoadEnd } from '../lib/usePerfViewLoadEnd';
 import './SubjectsView.css';
 
@@ -68,7 +67,7 @@ const formatDays = (diasStr: string | number | null | undefined) => {
 
 export const SubjectsView: React.FC = () => {
   const { token } = useAuth();
-  const { state: offerState, loadAcademicOffer } = useAcademicOffer();
+  const { catalog, loadCatalog } = useAcademicOffer();
   const [searchTerm, setSearchTerm] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedSubject, setSelectedSubject] = useState<Subject | null>(null);
@@ -81,7 +80,7 @@ export const SubjectsView: React.FC = () => {
   usePerfViewLoadEnd({
     path: '/subjects',
     label: 'Oferta Académica',
-    isLoading: offerState.status !== 'ready' && offerState.status !== 'error',
+    isLoading: catalog.status !== 'ready' && catalog.status !== 'error',
   });
 
   useEffect(() => {
@@ -98,86 +97,23 @@ export const SubjectsView: React.FC = () => {
     setReloadError(null);
     setReloadSuccess(false);
 
-    const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:3001';
-
     try {
-      // 1. Iniciar la tarea en segundo plano
-      const initRes = await fetch(`${API_BASE}/offer/reload`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({}),
-      });
-
-      if (!initRes.ok) {
-        const errData = await initRes.json().catch(() => ({})) as { message?: string };
-        throw new Error(errData.message ?? `Error ${initRes.status}`);
-      }
-
-      // 2. Polling: esperar a que termine
-      let finished = false;
-      let lastResult: AcademicOfferRecord[] | null = null;
-
-      while (!finished) {
-        await new Promise(r => setTimeout(r, 3000));
-
-        const statusRes = await fetch(`${API_BASE}/offer/reload/status`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-
-        if (!statusRes.ok) throw new Error('Se perdió la conexión con el servidor de horarios.');
-
-        const statusData = await statusRes.json();
-
-        if (statusData.lastError) {
-          throw new Error(statusData.lastError);
-        }
-
-        if (!statusData.running && statusData.hasResult) {
-          finished = true;
-          lastResult = Array.isArray(statusData.materias)
-            ? (statusData.materias as AcademicOfferRecord[])
-            : null;
-        }
-
-        // Si por alguna razón deja de correr sin resultado
-        if (!statusData.running && !statusData.hasResult) {
-          finished = true;
-        }
-      }
-
-      // 3. Procesar resultados
-      if (lastResult && lastResult.length > 0) {
-        void loadAcademicOffer(token, { force: true, offerRecords: lastResult });
-        setReloadSuccess(true);
-        setTimeout(() => setReloadSuccess(false), 5000);
-      } else {
-        throw new Error('El scraping terminó sin encontrar materias.');
-      }
+      await reloadOfferFromSiiau(token);
+      await loadCatalog(token);
+      setReloadSuccess(true);
+      setTimeout(() => setReloadSuccess(false), 5000);
     } catch (err) {
-      setReloadError(err instanceof Error ? err.message : 'No se pudo completar el scraping.');
+      setReloadError(err instanceof Error ? err.message : 'No se pudo descargar la oferta.');
     } finally {
       setReloading(false);
     }
-  }, [token, reloading, loadAcademicOffer]);
+  }, [token, reloading, loadCatalog]);
 
-  useEffect(() => {
-    if (!token) return;
-    if (offerState.offerRecords.length > 0 && offerState.status === 'ready') return;
-    if (offerState.status === 'loading') return;
-    void loadAcademicOffer(token, {
-      offerRecords: mockData as AcademicOfferRecord[],
-    });
-  }, [token, offerState.offerRecords.length, offerState.status, loadAcademicOffer]);
-
-  const sourceSubjects = useMemo(() => {
-    if (offerState.offerRecords.length > 0) {
-      return offerState.offerRecords as Subject[];
-    }
-    return mockData as Subject[];
-  }, [offerState.offerRecords]);
+  const sourceSubjects = catalog.records as Subject[];
+  const cicloLabel = formatCiclo(catalog.ciclo);
+  const isOutdated = Boolean(
+    catalog.ciclo && catalog.cicloActual && catalog.ciclo < catalog.cicloActual,
+  );
 
   const filteredSubjects = useMemo(() => {
     const q = normalize(searchTerm.trim());
@@ -210,7 +146,9 @@ export const SubjectsView: React.FC = () => {
   };
 
   const canShowSubjects = sourceSubjects.length > 0;
-  const isInitialLoading = offerState.status !== 'ready' && sourceSubjects.length === 0;
+  const isInitialLoading =
+    sourceSubjects.length === 0 && (catalog.status === 'idle' || catalog.status === 'loading');
+  const loadFailed = sourceSubjects.length === 0 && catalog.status === 'error';
 
   return (
     <>
@@ -224,6 +162,17 @@ export const SubjectsView: React.FC = () => {
               <div>
                 <h1>Oferta Académica</h1>
                 <p>Explorando {sourceSubjects.length.toLocaleString()} materias disponibles en CUCEI.</p>
+                {cicloLabel && (
+                  <p className="offer-meta">
+                    Calendario {cicloLabel}
+                    {catalog.updatedAt &&
+                      ` · Actualizada el ${new Date(catalog.updatedAt).toLocaleDateString('es-MX', {
+                        day: 'numeric',
+                        month: 'long',
+                        year: 'numeric',
+                      })}`}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -255,12 +204,28 @@ export const SubjectsView: React.FC = () => {
             </div>
           </div>
 
+          {isOutdated && (
+            <div className="offer-warning glass-panel" role="status">
+              Esta oferta es del calendario {cicloLabel}, no del actual ({formatCiclo(catalog.cicloActual)}).
+              Presiona &quot;Volver a cargar&quot; para descargar la más reciente de SIIAU.
+            </div>
+          )}
+
           <div className="subjects-grid">
             {isInitialLoading ? (
               <div className="no-results glass-panel">
                 <div className="h-10 w-10 animate-spin rounded-full border-4 border-cyan-500/20 border-t-cyan-400" />
                 <h3>Sincronizando oferta</h3>
-                <p>Estamos cargando las materias reales desde SIIAU.</p>
+                <p>Estamos cargando la oferta académica.</p>
+              </div>
+            ) : loadFailed ? (
+              <div className="no-results glass-panel">
+                <Book size={48} className="muted-icon" />
+                <h3>No se pudo cargar la oferta</h3>
+                <p>{catalog.error}</p>
+                <button className="reload-btn glass-panel" onClick={() => token && void loadCatalog(token)}>
+                  Intentar de nuevo
+                </button>
               </div>
             ) : canShowSubjects && currentSubjects.length > 0 ? (
               currentSubjects.map((subject, index) => {
