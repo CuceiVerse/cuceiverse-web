@@ -1,6 +1,5 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useMemo } from 'react';
 import { AlertCircle, Sparkles, RefreshCw } from 'lucide-react';
-import { Link } from 'react-router-dom';
 
 import { AcademicProfileHUD } from '../components/AcademicProfileHUD';
 import { useAuth } from '../context/useAuth';
@@ -18,15 +17,6 @@ export const AcademicProfileView: React.FC = () => {
     label: 'Perfil RPG',
     isLoading: offerState.status !== 'ready' && offerState.status !== 'error',
   });
-
-  useEffect(() => {
-    if (!token) return;
-    if (offerState.status === 'loading') return;
-    if (offerState.status === 'ready' && offerState.snapshot?.profile) return;
-    void loadAcademicOffer(token, {
-      force: offerState.status === 'ready' && !offerState.snapshot?.profile,
-    });
-  }, [token, offerState.status, offerState.snapshot, loadAcademicOffer]);
 
   const studentNrcSet = useMemo(() => {
     const set = new Set<string>();
@@ -138,7 +128,7 @@ export const AcademicProfileView: React.FC = () => {
           <div className="academic-profile-state glass-panel">
             <AlertCircle size={18} />
             <p>
-              Aun no hay datos cargados. Puedes sincronizar aqui mismo o abrir <Link to="/subjects">Oferta Academica</Link>.
+              Aún no hay datos de tu perfil.
             </p>
             <button
               type="button"

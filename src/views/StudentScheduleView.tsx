@@ -188,7 +188,7 @@ function buildScheduleByNrcMatch(
 }
 
 export const StudentScheduleView: React.FC = () => {
-  const { state: offerState } = useAcademicOffer();
+  const { state: offerState, catalog } = useAcademicOffer();
   const [dayFilter, setDayFilter] = useState<'ALL' | DayKey>('ALL');
   const [professorFilter, setProfessorFilter] = useState('ALL');
   const [modalityFilter, setModalityFilter] = useState<ModalityKey>('ALL');
@@ -299,18 +299,17 @@ export const StudentScheduleView: React.FC = () => {
           <div className="schedule-state glass-panel">
             <AlertCircle size={18} />
             <p>
-              Cargando oferta académica global... Primero abre{' '}
-              <Link to="/subjects">Oferta Académica</Link> para sincronizar datos.
+              Cargando tu horario...
             </p>
           </div>
         )}
 
-        {!isIdle && offerState.offerRecords.length === 0 && (
+        {!isIdle && catalog.status === 'error' && offerState.offerRecords.length === 0 && (
           <div className="schedule-state glass-panel">
             <AlertCircle size={18} />
             <p>
-              No hay oferta académica global en memoria. Abre{' '}
-              <Link to="/subjects">Oferta Académica</Link> para inicializarla.
+              No se pudo cargar la oferta con la que se arma tu horario. Inténtalo de nuevo desde{' '}
+              <Link to="/subjects">Oferta Académica</Link>.
             </p>
           </div>
         )}

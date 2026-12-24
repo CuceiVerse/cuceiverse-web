@@ -3,7 +3,6 @@ import { useAuth } from "../context/useAuth";
 import { User, Lock, ArrowRight, Loader2 } from "lucide-react";
 import { ParticlesBackground } from "../components/ParticlesBackground";
 import { loginWithCodigoNip } from "../features/auth/api/auth";
-import { SIIAU_LAST_NIP_STORAGE_KEY } from "../features/siiau/api/siiau";
 import { clearPerfMark, setPerfMark } from "../lib/perfMarks";
 import "./LoginView.css";
 
@@ -26,7 +25,6 @@ export const LoginView: React.FC = () => {
 
       setPerfMark('login.request.start');
       const response = await loginWithCodigoNip(nextCodigo.trim(), nextNip.trim());
-      sessionStorage.setItem(SIIAU_LAST_NIP_STORAGE_KEY, nextNip.trim());
       login(response.accessToken);
     } catch (err: unknown) {
       clearPerfMark('login.request.start');
@@ -75,6 +73,7 @@ export const LoginView: React.FC = () => {
               <input
                 id="codigo"
                 type="text"
+                autoComplete="username"
                 value={codigo}
                 onChange={(e) => setCodigo(e.target.value)}
                 placeholder="Ej. 123456789"
@@ -90,6 +89,7 @@ export const LoginView: React.FC = () => {
               <input
                 id="nip"
                 type="password"
+                autoComplete="current-password"
                 value={nip}
                 onChange={(e) => setNip(e.target.value)}
                 placeholder="••••••••"

@@ -560,3 +560,16 @@
   max-width: 280px;
 }
 
+.offer-meta {
+  margin-top: 4px;
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+
+.offer-warning {
+  margin-bottom: 20px;
+  padding: 12px 16px;
+  border-left: 4px solid #f59e0b;
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
